@@ -21,6 +21,14 @@ from logic.venue.edogawa import (
     calculate_edogawa_exhibition_scores
 )
 from logic.betting.edogawa_betting import generate_edogawa_formation
+#結果スナップショット用追加
+from datetime import date
+import streamlit as st
+from logic.snapshot_exporter import (
+    build_prediction_snapshot,
+    build_snapshot_filename,
+    snapshot_to_json_bytes,
+)
 
 # --- タイトル ＆ 画面遷移 ---
 st.title("🌊 ボートレース江戸川 総合スコア予測（難水面・水流特化）")
@@ -85,6 +93,35 @@ with col_env4:
 
 # 安定板装着オプションの追加
 is_stabilizer = st.checkbox("⚙️ 安定板装着（当地勝率に1.2倍の補正を適用）", key="edo_is_stabilizer")
+
+# 番組表ページからの引き継ぎ（一度だけ取得してウィジェットの session_state に反映）
+preset_date_str = st.session_state.pop("preset_event_date", None)
+if preset_date_str:
+    try:
+        st.session_state["snapshot_race_date"] = date.fromisoformat(preset_date_str)
+    except ValueError:
+        pass
+
+preset_race_no = st.session_state.pop("preset_race_number", None)
+if preset_race_no in list(range(1, 13)):
+    st.session_state["snapshot_race_no"] = int(preset_race_no)
+
+# 画面上部のレース設定エリア（既存の設定と並べて配置）
+col_date, col_race = st.columns([1, 1])
+with col_date:
+    selected_date = st.date_input(
+        "開催日",
+        value=st.session_state.get("snapshot_race_date", date.today()),
+        key="snapshot_race_date",
+    )
+with col_race:
+    selected_race_no = st.selectbox(
+        "レース番号",
+        options=list(range(1, 13)),
+        index=list(range(1, 13)).index(st.session_state.get("snapshot_race_no", 1)),
+        format_func=lambda r: f"{r}R",
+        key="snapshot_race_no",
+    )
 
 edogawa_weather_info = {
     "venue": selected_venue,
@@ -424,5 +461,80 @@ if st.button("🚀 江戸川専用の予測を実行", type="primary", use_conta
         df_results = pd.DataFrame(table_rows)
         st.dataframe(df_results, use_container_width=True, hide_index=True)
 
+        # --- 予想スナップショットの生成・セッション保存（江戸川専用） ---
+        predictions_payload = []
+        for r in results_list:
+            pit = r["pit_no"]
+            course = r["entry_course"]
+            racer_col = edited_edo_df[f"{pit}号艇"]
+            ex_col = edited_edo_df[f"{course}号艇"]
+
+            ex_st_raw = str(ex_col.get("ST", "")).strip()
+            is_flying = "f" in ex_st_raw.lower() or safe_float(ex_st_raw, 0.15) < 0.0
+
+            score_breakdown = {
+                "racer_base_subtotal": r["racer_base_subtotal"],
+                "rank_score": r["rank_score"],
+                "win_score": r["win_score"],
+                "motor_score": r["motor_score"],
+                "st_score": r["st_score"],
+                "course_score": r["course_score"],
+                "ex_eval_score": r["ex_eval_score"],
+                "ex_st_score": r["ex_st_score"],
+                "wind_tide_score": r["wind_tide_score"],
+            }
+
+            predictions_payload.append(
+                {
+                    "predicted_rank": r["predicted_rank"],
+                    "pit_no": pit,
+                    "entry_course": course,
+                    "racer_id": str(racer_col.get("登録番号", "")).strip(),
+                    "racer_name": str(racer_col.get("名前", "")).strip(),
+                    "rank": str(racer_col.get("ランク", "")).strip() or "B2",
+                    "total_score": r["total_score"],
+                    "score_breakdown": score_breakdown,
+                    "exhibition_time": safe_float(ex_col.get("展示"), None),
+                    "exhibition_st": ex_st_raw,
+                    "is_flying": is_flying,
+                }
+            )
+
+        betting_payload = {
+            "chassis_1st": edogawa_result.get("chassis_1st"),
+            "development_rank": edogawa_result.get("development_rank"),
+            "confidence": edogawa_result.get("confidence"),
+            "betting_policy": edogawa_result.get("betting_policy"),
+            "recommended_bets": edogawa_result.get("recommended_bets", []),
+        }
+
+        snapshot = build_prediction_snapshot(
+            venue_name=selected_venue,
+            race_no=selected_race_no,
+            logic_type="edogawa",
+            weather_info=edogawa_weather_info,
+            predictions=predictions_payload,
+            betting_info=betting_payload,
+            race_date=selected_date.strftime("%Y-%m-%d"),
+        )
+        st.session_state["edo_latest_prediction_snapshot"] = snapshot
+
     except Exception as e:
         st.error(f"計算中にエラーが発生しました: {e}")
+
+# --- 予想スナップショット（JSON）ダウンロードエリア ---
+if "edo_latest_prediction_snapshot" in st.session_state:
+    snap = st.session_state["edo_latest_prediction_snapshot"]
+    st.markdown("---")
+    st.subheader("📤 江戸川 予想スナップショット出力（JSON）")
+    st.caption(
+        f"保存対象: {snap['race_info']['date']} / {snap['race_info']['venue_name']} "
+        f"{snap['race_info']['race_no']}R（ロジック: {snap['logic_type']}）"
+    )
+    st.download_button(
+        label="📥 JSONファイルをダウンロード",
+        data=snapshot_to_json_bytes(snap),
+        file_name=build_snapshot_filename(snap),
+        mime="application/json",
+        key="edo_download_prediction_snapshot_json",
+    )
