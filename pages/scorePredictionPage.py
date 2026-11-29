@@ -22,10 +22,8 @@ from logic.main_logic import calculate_full_race_scores
 from datetime import date
 import streamlit as st
 from logic.snapshot_exporter import (
-    build_daily_snapshot_filename,
     build_prediction_snapshot,
-    daily_store_to_json_bytes,
-    upsert_daily_snapshot_store,
+    save_snapshot_to_daily_folder,
 )
 
 # --- タイトル ＆ 管理画面への戻るボタン ---
@@ -606,33 +604,25 @@ if st.button("🚀 レーススコア予測を実行", type="primary", use_conta
             betting_info=betting_payload,
             race_date=selected_date.strftime("%Y-%m-%d"),
         )
-        daily_stores = st.session_state.setdefault("daily_snapshot_stores", {})
-        snap_date = snapshot["race_info"]["date"]
-        daily_stores[snap_date] = upsert_daily_snapshot_store(
+        
+        app_root = Path(__file__).resolve().parents[1]
+        saved_path = save_snapshot_to_daily_folder(
             snapshot=snapshot,
-            existing_store=daily_stores.get(snap_date),
-            store_dir=project_root / "data" / "daily_snapshots",
+            output_dir=app_root / "exported_snapshots",
         )
-        st.session_state["std_latest_snapshot_date"] = snap_date
+        
+        st.session_state["std_last_saved_snapshot_path"] = str(saved_path)
+        st.session_state["std_last_saved_race_label"] = (
+            f"{snapshot['race_info']['date']} / {snapshot['race_info']['venue_name']} "
+            f"{snapshot['race_info']['race_no']}R（standard）"
+        )
 
     except Exception as e:
         st.error(f"計算エラーが発生しました: {e}")
 
 # --- 予想スナップショット（JSON）ダウンロードエリア ---
-daily_stores = st.session_state.get("daily_snapshot_stores", {})
-active_date = st.session_state.get("std_latest_snapshot_date") or selected_date.strftime("%Y-%m-%d")
-if active_date in daily_stores:
-    store_obj = daily_stores[active_date]
+if "std_last_saved_snapshot_path" in st.session_state:
     st.markdown("---")
-    st.subheader("📤 日次 予想スナップショット出力（JSON）")
-    st.caption(
-        f"保存対象開催日: {store_obj['race_date']}（収録スナップショット数: {store_obj['count']} 件 / "
-        f"最終更新: {store_obj['updated_at']}）"
-    )
-    st.download_button(
-        label=f"📥 {store_obj['race_date']} 分JSONをダウンロード（{store_obj['count']}件）",
-        data=daily_store_to_json_bytes(store_obj),
-        file_name=build_daily_snapshot_filename(store_obj["race_date"]),
-        mime="application/json",
-        key=f"std_download_daily_snapshot_{store_obj['race_date']}",
-    )
+    st.subheader("📁 予想スナップショット自動保存（JSON）")
+    st.caption(f"直近反映レース: {st.session_state.get('std_last_saved_race_label', '')}")
+    st.code(st.session_state["std_last_saved_snapshot_path"], language="text")

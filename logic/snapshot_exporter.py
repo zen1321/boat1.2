@@ -118,3 +118,69 @@ def daily_store_to_json_bytes(store_obj: Dict[str, Any]) -> bytes:
 def build_daily_snapshot_filename(race_date: str) -> str:
     """日次ダウンロード用のファイル名（例: pred_2026-11-27.json）を生成する。"""
     return f"pred_{race_date}.json"
+
+def save_snapshot_to_daily_folder(
+    snapshot: Dict[str, Any],
+    output_dir: Path,
+) -> Path:
+    """
+    指定フォルダ（存在しなければ自動作成）内の日付別JSON（pred_YYYY-MM-DD.json）へ
+    スナップショットを追加・更新する。
+    同一（競艇場・レース番号・ロジック種別）が存在する場合は上書きする。
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    race_info = snapshot.get("race_info") or {}
+    race_date = str(race_info.get("date") or datetime.now().strftime("%Y-%m-%d")).strip()
+    file_path = output_dir / f"pred_{race_date}.json"
+
+    snapshots: List[Dict[str, Any]] = []
+    if file_path.exists():
+        try:
+            loaded = json.loads(file_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("snapshots"), list):
+                snapshots = loaded["snapshots"]
+            elif isinstance(loaded, list):
+                snapshots = loaded
+        except Exception:
+            snapshots = []
+
+    venue = str(race_info.get("venue_name") or "")
+    race_no = int(race_info.get("race_no") or 0)
+    logic_type = str(snapshot.get("logic_type") or "standard")
+
+    replaced = False
+    for idx, item in enumerate(snapshots):
+        item_info = item.get("race_info") or {}
+        if (
+            str(item_info.get("venue_name") or "") == venue
+            and int(item_info.get("race_no") or 0) == race_no
+            and str(item.get("logic_type") or "standard") == logic_type
+        ):
+            snapshots[idx] = snapshot
+            replaced = True
+            break
+
+    if not replaced:
+        snapshots.append(snapshot)
+
+    snapshots.sort(
+        key=lambda x: (
+            str((x.get("race_info") or {}).get("venue_name") or ""),
+            int((x.get("race_info") or {}).get("race_no") or 0),
+            str(x.get("logic_type") or ""),
+        )
+    )
+
+    payload = {
+        "schema_version": "1.1",
+        "race_date": race_date,
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "count": len(snapshots),
+        "snapshots": snapshots,
+    }
+    file_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return file_path
