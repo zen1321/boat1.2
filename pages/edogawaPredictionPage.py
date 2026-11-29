@@ -25,9 +25,10 @@ from logic.betting.edogawa_betting import generate_edogawa_formation
 from datetime import date
 import streamlit as st
 from logic.snapshot_exporter import (
+    build_daily_snapshot_filename,
     build_prediction_snapshot,
-    build_snapshot_filename,
-    snapshot_to_json_bytes,
+    daily_store_to_json_bytes,
+    upsert_daily_snapshot_store,
 )
 
 # --- タイトル ＆ 画面遷移 ---
@@ -517,24 +518,33 @@ if st.button("🚀 江戸川専用の予測を実行", type="primary", use_conta
             betting_info=betting_payload,
             race_date=selected_date.strftime("%Y-%m-%d"),
         )
-        st.session_state["edo_latest_prediction_snapshot"] = snapshot
+        daily_stores = st.session_state.setdefault("daily_snapshot_stores", {})
+        snap_date = snapshot["race_info"]["date"]
+        daily_stores[snap_date] = upsert_daily_snapshot_store(
+            snapshot=snapshot,
+            existing_store=daily_stores.get(snap_date),
+            store_dir=project_root / "data" / "daily_snapshots",
+        )
+        st.session_state["edo_latest_snapshot_date"] = snap_date
 
     except Exception as e:
         st.error(f"計算中にエラーが発生しました: {e}")
 
 # --- 予想スナップショット（JSON）ダウンロードエリア ---
-if "edo_latest_prediction_snapshot" in st.session_state:
-    snap = st.session_state["edo_latest_prediction_snapshot"]
+daily_stores = st.session_state.get("daily_snapshot_stores", {})
+active_date = st.session_state.get("edo_latest_snapshot_date") or selected_date.strftime("%Y-%m-%d")
+if active_date in daily_stores:
+    store_obj = daily_stores[active_date]
     st.markdown("---")
-    st.subheader("📤 江戸川 予想スナップショット出力（JSON）")
+    st.subheader("📤 日次 予想スナップショット出力（JSON）")
     st.caption(
-        f"保存対象: {snap['race_info']['date']} / {snap['race_info']['venue_name']} "
-        f"{snap['race_info']['race_no']}R（ロジック: {snap['logic_type']}）"
+        f"保存対象開催日: {store_obj['race_date']}（収録スナップショット数: {store_obj['count']} 件 / "
+        f"最終更新: {store_obj['updated_at']}）"
     )
     st.download_button(
-        label="📥 JSONファイルをダウンロード",
-        data=snapshot_to_json_bytes(snap),
-        file_name=build_snapshot_filename(snap),
+        label=f"📥 {store_obj['race_date']} 分JSONをダウンロード（{store_obj['count']}件）",
+        data=daily_store_to_json_bytes(store_obj),
+        file_name=build_daily_snapshot_filename(store_obj["race_date"]),
         mime="application/json",
-        key="edo_download_prediction_snapshot_json",
+        key=f"edo_download_daily_snapshot_{store_obj['race_date']}",
     )
