@@ -517,7 +517,7 @@ if st.button("🚀 江戸川専用の予測を実行", type="primary", use_conta
             race_date=selected_date.strftime("%Y-%m-%d"),
         )
         
-        app_root = Path(__file__).resolve().parents[2]
+        app_root = Path(__file__).resolve().parents[1]
         saved_path = save_snapshot_to_daily_folder(
             snapshot=snapshot,
             output_dir=app_root / "exported_snapshots",
