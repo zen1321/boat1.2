@@ -25,6 +25,12 @@ from logic.snapshot_exporter import (
     build_prediction_snapshot,
     save_snapshot_to_daily_folder,
 )
+from logic.exhibition_exporter import (
+    build_exhibition_payload,
+    exhibition_file_to_json_bytes,
+    extract_exhibition_and_course_rows,
+    save_exhibition_json_to_folder,
+)
 
 # --- タイトル ＆ 管理画面への戻るボタン ---
 st.title("🚤 ボートレース総合スコア予測")
@@ -617,6 +623,34 @@ if st.button("🚀 レーススコア予測を実行", type="primary", use_conta
             f"{snapshot['race_info']['race_no']}R（standard）"
         )
 
+        # --- 予想実行ボタン押下時の処理内 ---
+        # 「🧭 進入コース設定」で選択された各艇（1〜6号艇）の進入コースを取得
+        # ※ 通常画面: entry_course_pit_{pit} / 江戸川画面: edo_course_{pit}
+        courses_by_pit = {
+            pit: st.session_state.get(f"entry_course_pit_{pit}", pit)
+            for pit in range(1, 7)
+        }
+
+        # 「2. データ確認・微調整」の表（edited_df / grid_df / edo_grid_df）から必要項目のみ抽出
+        ex_rows = extract_exhibition_and_course_rows(
+            grid_df=edited_df,
+            courses_by_pit=courses_by_pit,
+            exhibition_by_course=True,
+        )
+
+        ex_payload = build_exhibition_payload(
+            race_date=selected_date.strftime("%Y-%m-%d"),
+            venue_name=selected_venue,
+            race_no=selected_race_no,
+            rows=ex_rows,
+            logic_type="standard",  # 江戸川画面の場合は "edogawa"
+        )
+
+        ex_dir = Path(__file__).resolve().parents[1] / "exported_snapshots"
+        saved_ex_path = save_exhibition_json_to_folder(payload=ex_payload, output_dir=ex_dir)
+        st.session_state["last_exhibition_json_path"] = str(saved_ex_path)
+
+
     except Exception as e:
         st.error(f"計算エラーが発生しました: {e}")
 
@@ -626,3 +660,15 @@ if "std_last_saved_snapshot_path" in st.session_state:
     st.subheader("📁 予想スナップショット自動保存（JSON）")
     st.caption(f"直近反映レース: {st.session_state.get('std_last_saved_race_label', '')}")
     st.code(st.session_state["std_last_saved_snapshot_path"], language="text")
+
+if "last_exhibition_json_path" in st.session_state:
+    ex_path = Path(st.session_state["last_exhibition_json_path"])
+    if ex_path.exists():
+        st.caption(f"📄 展示・進入コースJSON出力先: `{ex_path}`")
+        st.download_button(
+            label=f"📥 {ex_path.name} をダウンロード",
+            data=exhibition_file_to_json_bytes(ex_path),
+            file_name=ex_path.name,
+            mime="application/json",
+            key=f"dl_exhibition_file_{ex_path.stem}",
+        )
