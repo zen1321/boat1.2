@@ -3,8 +3,8 @@ import os
 from pathlib import Path
 from typing import Any, Dict, Union
 
-# JSONファイルのパス設定（fan2604.json）
-JSON_PATH = Path(__file__).resolve().parent.parent / "data_json" / "fan2604.json"
+# JSONファイルのパス設定（racer_data.json）
+JSON_PATH = Path(__file__).resolve().parent.parent / "data_json" / "racer_data.json"
 
 # パフォーマンス向上のため、JSONデータをキャッシュ保持
 _racers_cache: Dict[str, Dict[str, Any]] = {}
@@ -47,7 +47,7 @@ def _load_racers_data(json_path: Union[str, Path] = JSON_PATH) -> Dict[str, Dict
 
 def get_racer_basic_info(racer_id: str, json_path: Union[str, Path] = JSON_PATH) -> Dict[str, str]:
     """
-    登番(racer_id)から選手データ(fan2604.json)を参照し、
+    登番(racer_id)から選手データ(racer_data.json)を参照し、
     名前(漢字)、ランク、今期平均STを取得して返す。
     """
     default_res = {"name": "", "rank": "", "st_avg": ""}

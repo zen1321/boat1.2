@@ -10,7 +10,7 @@ MOTOR_JSON_PATH = (
     Path(__file__).resolve().parent.parent / "data_json" / "motor_score_rules.json"
 )
 RACER_JSON_PATH = (
-    Path(__file__).resolve().parent.parent / "data_json" / "fan2604.json"
+    Path(__file__).resolve().parent.parent / "data_json" / "racer_data.json"
 )
 
 # 選手データのキャッシュ
@@ -33,7 +33,7 @@ def _load_motor_score_rules() -> dict:
 
 
 def _load_racers_data() -> dict:
-    """fan2604.json を読み込み、登番(toban)をキーにした辞書としてキャッシュする"""
+    """racer_data.json を読み込み、登番(toban)をキーにした辞書としてキャッシュする"""
     global _racers_cache
     if _racers_cache:
         return _racers_cache
@@ -47,7 +47,7 @@ def _load_racers_data() -> dict:
             data = json.load(f)
             _racers_cache = {str(item.get("toban", "")).strip(): item for item in data}
     except Exception as e:
-        print(f"fan2604.json 読み込みエラー: {e}")
+        print(f"racer_data.json 読み込みエラー: {e}")
         _racers_cache = {}
 
     return _racers_cache
@@ -95,7 +95,7 @@ def get_venue_course_score_from_db(venue_name: str, course: int) -> float:
 
 
 def get_racer_by_id(racer_id: Any) -> dict:
-    """登番(racer_id)からJSON(fan2604.json)を参照して選手情報を取得"""
+    """登番(racer_id)からJSON(racer_data.json)を参照して選手情報を取得"""
     racers = _load_racers_data()
     racer_key = str(racer_id).strip()
     return racers.get(racer_key, {})

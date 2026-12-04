@@ -175,4 +175,4 @@ def convert_fan_txt_to_en_json(input_file, output_file):
     print(f"変換完了: 全{len(players)}件のデータを英語化して {output_file} に保存しました。")
 
 if __name__ == "__main__":
-    convert_fan_txt_to_en_json('fan2604.txt', 'fan2604_en.json')
+    convert_fan_txt_to_en_json('fan2610.txt', 'racer_data.json')
